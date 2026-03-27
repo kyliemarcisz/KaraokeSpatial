@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KaraokeSpatial — Web Edition</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  /* ─── DESIGN SYSTEM ─────────────────────────────────────────── */
+  :root {
+    --bg:         #07070f;
+    --surface:    #0e0e1a;
+    --surface2:   #14142  2;
+    --border:     rgba(255,255,255,0.07);
+    --accent:     #e8c97a;      /* warm gold — stage light */
+    --accent2:    #7ad4e8;      /* cyan — spatial indicator */
+    --accent3:    #e87aa8;      /* pink — mic/vocal */
+    --text:       #f0ead8;
+    --text-dim:   rgba(240,234,216,0.45);
+    --text-ghost: rgba(240,234,216,0.18);
+    --glow:       rgba(232,201,122,0.18);
+    --radius:     14px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    overflow: hidden;
+  }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.035'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0.6;
+  }
+
+  /* Ambient light blobs */
+  .ambient {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(120px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .ambient-1 {
+    width: 500px; height: 500px;
+    background: radial-gradient(circle, rgba(232,201,122,0.06) 0%, transparent 70%);
+    top: -150px; left: 50%;
+    transform: translateX(-50%);
+    animation: breathe 8s ease-in-out infinite;
+  }
+  .ambient-2 {
+    width: 400px; height: 400px;
+    background: radial-gradient(circle, rgba(122,212,232,0.05) 0%, transparent 70%);
+    bottom: -100px; right: -100px;
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.6; transform: translateX(-50%) scale(1); }
+    50% { opacity: 1; transform: translateX(-50%) scale(1.1); }
+  }
+
+  /* ─── LAYOUT ─────────────────────────────────────────────────── */
+  #app {
+    position: relative;
+    z-index: 1;
+    height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+
+  /* ─── HEADER ─────────────────────────────────────────────────── */
+  header {
+    padding: 20px 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+    box-shadow: 0 0 20px rgba(232,201,122,0.3);
+  }
+  .logo-text {
+    font-family: 'Playfair Display', serif;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+  .logo-sub {
+    font-size: 9px;
+    font-family: 'DM Mono', monospace;
+    color: var(--accent);
+    letter-spacing: 0.15em;
+    margin-top: 1px;
+  }
+
+  /* spatial badge */
+  #spatial-badge {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    color: var(--accent2);
+    letter-spacing: 0.08em;
+    background: rgba(122,212,232,0.08);
+    border: 1px solid rgba(122,212,232,0.2);
+    padding: 5px 10px;
+    border-radius: 20px;
+  }
+  #spatial-badge.active { display: flex; }
+  .spatial-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent2);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  /* ─── MAIN CONTENT ───────────────────────────────────────────── */
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px 0;
+    overflow: hidden;
+  }
+
+  /* Song info */
+  #song-info {
+    text-align: center;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all 0.5s ease;
+  }
+  #song-info.visible { opacity: 1; transform: none; }
+  #song-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  #song-artist {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-top: 3px;
+    letter-spacing: 0.05em;
+  }
+
+  /* ─── LYRICS STAGE ───────────────────────────────────────────── */
+  #lyrics-stage {
+    flex: 1;
+    min-height: 0;
+    background: rgba(255,255,255,0.025);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* subtle inner glow when playing */
+  #lyrics-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 20px;
+    background: radial-gradient(ellipse at 50% 0%, rgba(232,201,122,0.06) 0%, transparent 60%);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.8s ease;
+  }
+  #lyrics-stage.playing::before { opacity: 1; }
+
+  .lyric-window {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .lyric-line {
+    font-family: 'DM Sans', sans-serif;
+    text-align: center;
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    line-height: 1.3;
+  }
+  .lyric-line.past {
+    font-size: 13px;
+    color: var(--text-ghost);
+    font-weight: 300;
+  }
+  .lyric-line.active {
+    font-family: 'Playfair Display', serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--accent);
+    text-shadow: 0 0 40px rgba(232,201,122,0.4), 0 0 80px rgba(232,201,122,0.15);
+    animation: lyric-pulse 2s ease-in-out infinite;
+  }
+  .lyric-line.next {
+    font-size: 16px;
+    color: var(--text-dim);
+    font-weight: 400;
+  }
+  .lyric-line.future {
+    font-size: 13px;
+    color: var(--text-ghost);
+    font-weight: 300;
+  }
+  @keyframes lyric-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.015); }
+  }
+
+  /* Idle / waiting state */
+  #idle-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    color: var(--text-dim);
+  }
+  .idle-icon {
+    font-size: 40px;
+    opacity: 0.3;
+    animation: float 3s ease-in-out infinite;
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  .idle-label {
+    font-size: 13px;
+    font-family: 'DM Mono', monospace;
+    letter-spacing: 0.08em;
+    text-align: center;
+  }
+
+  /* Drop zone */
+  #drop-zone {
+    width: 100%;
+    border: 1.5px dashed rgba(255,255,255,0.12);
+    border-radius: 12px;
+    padding: 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    margin-top: 8px;
+  }
+  #drop-zone:hover, #drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(232,201,122,0.04);
+  }
+  #drop-zone input { display: none; }
+  .drop-label {
+    font-size: 11px;
+    font-family: 'DM Mono', monospace;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+  }
+  .drop-label span { color: var(--accent); }
+
+  /* ─── WAVEFORM VISUALIZER ────────────────────────────────────── */
+  #visualizer {
+    width: 100%;
+    height: 40px;
+    opacity: 0.6;
+  }
+
+  /* ─── PROGRESS ───────────────────────────────────────────────── */
+  #progress-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #progress-bar-track {
+    width: 100%;
+    height: 3px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 3px;
+    cursor: pointer;
+    position: relative;
+  }
+  #progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent3));
+    border-radius: 3px;
+    width: 0%;
+    transition: width 0.1s linear;
+    position: relative;
+  }
+  #progress-bar-fill::after {
+    content: '';
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 8px; height: 8px;
+    background: var(--accent);
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  #progress-bar-track:hover #progress-bar-fill::after { opacity: 1; }
+  .time-row {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: var(--text-ghost);
+  }
+
+  /* ─── CONTROLS ───────────────────────────────────────────────── */
+  #controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 4px 0;
+  }
+  .ctrl-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-dim);
+    font-size: 20px;
+    transition: all 0.2s ease;
+    padding: 8px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    line-height: 1;
+  }
+  .ctrl-btn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+  .ctrl-btn:disabled { opacity: 0.25; cursor: not-allowed; }
+
+  #play-btn {
+    width: 60px; height: 60px;
+    font-size: 22px;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    color: #07070f;
+    border-radius: 50%;
+    box-shadow: 0 0 30px rgba(232,201,122,0.25), 0 4px 20px rgba(0,0,0,0.4);
+    transition: all 0.2s ease;
+  }
+  #play-btn:hover {
+    transform: scale(1.06);
+    box-shadow: 0 0 40px rgba(232,201,122,0.4), 0 4px 24px rgba(0,0,0,0.5);
+  }
+  #play-btn:active { transform: scale(0.97); }
+
+  /* ─── MIXER ──────────────────────────────────────────────────── */
+  #mixer {
+    background: rgba(255,255,255,0.025);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+  }
+  .mixer-header {
+    font-family: 'DM Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: var(--text-ghost);
+    margin-bottom: 2px;
+  }
+  .mixer-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mixer-icon {
+    font-size: 13px;
+    width: 18px;
+    flex-shrink: 0;
+  }
+  .mixer-label {
+    font-size: 11px;
+    font-family: 'DM Mono', monospace;
+    color: var(--text-dim);
+    width: 46px;
+    flex-shrink: 0;
+  }
+  .mixer-slider {
+    flex: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 3px;
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+  }
+  .mixer-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+  .mixer-slider:hover::-webkit-slider-thumb { transform: scale(1.3); }
+
+  /* Individual slider colors */
+  .slider-music { background: linear-gradient(90deg, #7ab4e8 var(--val,70%), rgba(255,255,255,0.08) var(--val,70%)); }
+  .slider-music::-webkit-slider-thumb { background: #7ab4e8; }
+  .slider-vocal { background: linear-gradient(90deg, #b47ae8 var(--val,30%), rgba(255,255,255,0.08) var(--val,30%)); }
+  .slider-vocal::-webkit-slider-thumb { background: #b47ae8; }
+  .slider-mic   { background: linear-gradient(90deg, var(--accent3) var(--val,80%), rgba(255,255,255,0.08) var(--val,80%)); }
+  .slider-mic::-webkit-slider-thumb { background: var(--accent3); }
+  .slider-reverb{ background: linear-gradient(90deg, var(--accent2) var(--val,25%), rgba(255,255,255,0.08) var(--val,25%)); }
+  .slider-reverb::-webkit-slider-thumb { background: var(--accent2); }
+
+  .mixer-val {
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    color: var(--text-ghost);
+    width: 30px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  /* Key selector */
+  .key-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .key-btns {
+    display: flex;
+    gap: 4px;
+  }
+  .key-btn {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .key-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .key-btn.active { background: rgba(232,201,122,0.1); border-color: var(--accent); color: var(--accent); }
+
+  /* ─── FOOTER ─────────────────────────────────────────────────── */
+  footer {
+    padding: 10px 0 14px;
+    text-align: center;
+    font-size: 9px;
+    font-family: 'DM Mono', monospace;
+    color: var(--text-ghost);
+    letter-spacing: 0.1em;
+    border-top: 1px solid var(--border);
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+
+  /* ─── LRC FILE INDICATOR ─────────────────────────────────────── */
+  #file-status {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .file-chip {
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    padding: 3px 8px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    color: var(--text-ghost);
+    display: flex; align-items: center; gap: 4px;
+  }
+  .file-chip.loaded { border-color: rgba(122,212,232,0.3); color: var(--accent2); }
+  .file-chip.loaded::before { content: '✓ '; }
+
+  /* ─── TOAST ──────────────────────────────────────────────────── */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: rgba(14,14,26,0.95);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+    padding: 10px 18px;
+    border-radius: 30px;
+    backdrop-filter: blur(12px);
+    z-index: 999;
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    white-space: nowrap;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* LRC load button */
+  #lrc-load-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    padding: 4px 10px;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.06em;
+  }
+  #lrc-load-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* Mic permission banner */
+  #mic-banner {
+    display: none;
+    background: rgba(232,122,168,0.08);
+    border: 1px solid rgba(232,122,168,0.2);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 11px;
+    color: var(--accent3);
+    text-align: center;
+    cursor: pointer;
+  }
+  #mic-banner.show { display: block; }
+</style>
+</head>
+<body>
+
+<div class="ambient ambient-1"></div>
+<div class="ambient ambient-2"></div>
+
+<div id="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🎤</div>
+      <div>
+        <div class="logo-text">KaraokeSpatial</div>
+        <div class="logo-sub">WEB AUDIO API · SPATIAL ENGINE</div>
+      </div>
+    </div>
+    <div id="spatial-badge">
+      <div class="spatial-dot"></div>
+      SPATIAL ON
+    </div>
+  </header>
+
+  <!-- MAIN -->
+  <main>
+
+    <!-- Song info -->
+    <div id="song-info">
+      <div id="song-title">—</div>
+      <div id="song-artist">Load an audio file to begin</div>
+    </div>
+
+    <!-- Lyrics stage -->
+    <div id="lyrics-stage">
+      <div id="idle-state">
+        <div class="idle-icon">♪</div>
+        <div class="idle-label">Drop an audio file below<br>to start your karaoke session</div>
+        <div id="mic-banner" onclick="requestMic()">🎙 Tap to enable microphone</div>
+        <div id="file-status">
+          <div class="file-chip" id="chip-audio">audio</div>
+          <div class="file-chip" id="chip-lrc">lyrics .lrc</div>
+        </div>
+        <label id="drop-zone">
+          <input type="file" id="audio-input" accept="audio/*">
+          <div class="drop-label">
+            <span>Choose audio file</span> or drag &amp; drop<br>
+            <span style="opacity:0.6">.mp3 · .m4a · .wav · .ogg</span>
+          </div>
+        </label>
+        <button id="lrc-load-btn" onclick="document.getElementById('lrc-input').click()">
+          + Load .lrc lyrics file
+        </button>
+        <input type="file" id="lrc-input" accept=".lrc,.txt" style="display:none">
+      </div>
+
+      <!-- Lyric window (hidden until playing) -->
+      <div class="lyric-window" id="lyric-window" style="display:none"></div>
+    </div>
+
+    <!-- Waveform -->
+    <canvas id="visualizer"></canvas>
+
+    <!-- Progress -->
+    <div id="progress-section">
+      <div id="progress-bar-track" onclick="seekTo(event)">
+        <div id="progress-bar-fill"></div>
+      </div>
+      <div class="time-row">
+        <span id="time-current">0:00</span>
+        <span id="time-total">0:00</span>
+      </div>
+    </div>
+
+    <!-- Transport -->
+    <div id="controls">
+      <button class="ctrl-btn" id="stop-btn" onclick="stopPlayback()" disabled title="Stop">⏹</button>
+      <button class="ctrl-btn" id="play-btn" onclick="togglePlay()" disabled title="Play/Pause">▶</button>
+      <button class="ctrl-btn" id="mic-btn" onclick="toggleMic()" title="Toggle Microphone">🎙</button>
+    </div>
+
+    <!-- Mixer -->
+    <div id="mixer">
+      <div class="mixer-header">MIXER</div>
+
+      <div class="mixer-row">
+        <span class="mixer-icon">🎵</span>
+        <span class="mixer-label">Music</span>
+        <input type="range" class="mixer-slider slider-music" id="music-vol"
+               min="0" max="1" step="0.01" value="0.85"
+               oninput="setMusicVolume(this.value)">
+        <span class="mixer-val" id="music-vol-val">85%</span>
+      </div>
+
+      <div class="mixer-row">
+        <span class="mixer-icon">🎤</span>
+        <span class="mixer-label">Vocal</span>
+        <input type="range" class="mixer-slider slider-vocal" id="vocal-vol"
+               min="0" max="1" step="0.01" value="0.3"
+               oninput="setVocalVolume(this.value)">
+        <span class="mixer-val" id="vocal-vol-val">30%</span>
+      </div>
+
+      <div class="mixer-row">
+        <span class="mixer-icon">🎙</span>
+        <span class="mixer-label">Mic</span>
+        <input type="range" class="mixer-slider slider-mic" id="mic-vol"
+               min="0" max="1" step="0.01" value="0.8"
+               oninput="setMicVolume(this.value)">
+        <span class="mixer-val" id="mic-vol-val">80%</span>
+      </div>
+
+      <div class="mixer-row">
+        <span class="mixer-icon">〰</span>
+        <span class="mixer-label">Reverb</span>
+        <input type="range" class="mixer-slider slider-reverb" id="reverb-mix"
+               min="0" max="1" step="0.01" value="0.25"
+               oninput="setReverbMix(this.value)">
+        <span class="mixer-val" id="reverb-mix-val">25%</span>
+      </div>
+
+      <!-- Key selector -->
+      <div class="key-row">
+        <span class="mixer-icon" style="font-size:11px">♯♭</span>
+        <span class="mixer-label">Key</span>
+        <div class="key-btns" id="key-btns">
+          <button class="key-btn" onclick="setKey(-3)">-3</button>
+          <button class="key-btn" onclick="setKey(-2)">-2</button>
+          <button class="key-btn" onclick="setKey(-1)">-1</button>
+          <button class="key-btn active" onclick="setKey(0)">0</button>
+          <button class="key-btn" onclick="setKey(1)">+1</button>
+          <button class="key-btn" onclick="setKey(2)">+2</button>
+          <button class="key-btn" onclick="setKey(3)">+3</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer>
+    <a href="https://github.com/kyliemarcisz/KaraokeSpatial" target="_blank">github.com/kyliemarcisz/KaraokeSpatial</a>
+    &nbsp;·&nbsp; Web Audio API · PannerNode · Spatial Rendering
+  </footer>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+//  KaraokeSpatial — Web Audio Engine
+//  
+//  Maps directly to the iOS architecture:
+//
+//  iOS AVAudioEngine         →  Web AudioContext
+//  AVAudioEnvironmentNode    →  PannerNode (3D positioning)
+//  AVAudioUnitReverb         →  ConvolverNode / ReverbGainNode
+//  AVAudioUnitTimePitch      →  playbackRate + AudioWorklet
+//  CMHeadphoneMotionManager  →  DeviceOrientationEvent
+//  AVAudioPlayerNode         →  AudioBufferSourceNode
+//  AVAudioInputNode          →  getUserMedia → MediaStreamSource
+//
+// ════════════════════════════════════════════════════════════════
+
+// ─── AUDIO CONTEXT ───────────────────────────────────────────────
+let ctx = null;
+
+function ensureContext() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+
+// ─── NODE GRAPH ──────────────────────────────────────────────────
+// These mirror the iOS node graph exactly.
+let sourceNode       = null;   // AudioBufferSourceNode  (backing track)
+let audioBuffer      = null;   // decoded audio
+let startTime        = 0;      // ctx.currentTime when play started
+let pauseOffset      = 0;      // how far into track when paused
+let isPlaying        = false;
+
+// Gain nodes (volume control per source)
+let musicGain, vocalGain, micGain, masterGain;
+
+// Spatial: PannerNode = AVAudioEnvironmentNode equivalent
+let panner;
+
+// DSP: reverb send
+let reverbGain, dryGain;
+let convolverNode;
+
+// Mic chain
+let micStream        = null;
+let micSourceNode    = null;
+let micGainNode      = null;
+let micActive        = false;
+
+// Key / pitch: achieved via playbackRate
+let currentKey       = 0;  // semitones
+
+// Analyser for visualizer
+let analyserNode;
+
+// ─── REVERB IMPULSE RESPONSE ─────────────────────────────────────
+// Generate a synthetic impulse response (since we can't load files).
+// This matches the "medium room" preset from iOS AVAudioUnitReverb.
+function buildReverbIR(ctx, duration = 2.5, decay = 2.0) {
+  const rate = ctx.sampleRate;
+  const length = Math.floor(rate * duration);
+  const impulse = ctx.createBuffer(2, length, rate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+    }
+  }
+  return impulse;
+}
+
+// ─── BUILD AUDIO GRAPH ───────────────────────────────────────────
+function buildGraph() {
+  const c = ctx;
+
+  // Master output gain
+  masterGain = c.createGain();
+  masterGain.gain.value = 1.0;
+  masterGain.connect(c.destination);
+
+  // Analyser (for visualizer) — taps from master
+  analyserNode = c.createAnalyser();
+  analyserNode.fftSize = 256;
+  masterGain.connect(analyserNode);
+
+  // Music gain → panner → dry path → master
+  musicGain = c.createGain();
+  musicGain.gain.value = 0.85;
+
+  // Spatial panner — this is our AVAudioEnvironmentNode equivalent.
+  // In ASAF terms: the backing track is a "point source" in 3D space
+  // positioned slightly in front of and below the listener (concert stage).
+  panner = c.createPanner();
+  panner.panningModel = 'HRTF';           // Head-Related Transfer Function
+  panner.distanceModel = 'inverse';       // matches AVAudioEnvironmentNode default
+  panner.refDistance = 1;
+  panner.maxDistance = 100;
+  panner.rolloffFactor = 0.8;
+  panner.coneInnerAngle = 360;
+  panner.coneOuterAngle = 360;
+  // Position: stage — slightly forward, below, wide
+  panner.positionX.value = 0;
+  panner.positionY.value = -0.5;
+  panner.positionZ.value = -2;
+
+  // Reverb chain
+  convolverNode = c.createConvolver();
+  convolverNode.buffer = buildReverbIR(c);
+
+  reverbGain = c.createGain();
+  reverbGain.gain.value = 0.25;
+
+  dryGain = c.createGain();
+  dryGain.gain.value = 0.8;
+
+  // Graph: source → musicGain → panner → [dryGain, reverbGain]
+  //        dryGain → master
+  //        reverbGain → convolver → master
+  musicGain.connect(panner);
+  panner.connect(dryGain);
+  panner.connect(reverbGain);
+  dryGain.connect(masterGain);
+  reverbGain.connect(convolverNode);
+  convolverNode.connect(masterGain);
+
+  // Mic gain
+  micGainNode = c.createGain();
+  micGainNode.gain.value = 0.8;
+  micGainNode.connect(masterGain);
+
+  // Mic reverb (send to same convolver)
+  const micReverbGain = c.createGain();
+  micReverbGain.gain.value = 0.3;
+  micGainNode.connect(micReverbGain);
+  micReverbGain.connect(convolverNode);
+}
+
+// ─── SPATIAL AUDIO: HEAD TRACKING ────────────────────────────────
+// DeviceOrientationEvent → AudioContext.listener orientation
+// This is the Web equivalent of CMHeadphoneMotionManager
+let headTrackingActive = false;
+
+function startHeadTracking() {
+  if (typeof DeviceOrientationEvent === 'undefined') return;
+
+  const request = DeviceOrientationEvent.requestPermission;
+  if (typeof request === 'function') {
+    request().then(perm => {
+      if (perm === 'granted') attachOrientation();
+    });
+  } else {
+    attachOrientation();
+  }
+}
+
+function attachOrientation() {
+  window.addEventListener('deviceorientation', onDeviceOrientation);
+  headTrackingActive = true;
+  document.getElementById('spatial-badge').classList.add('active');
+  toast('🎧 Head tracking active — move your head!');
+}
+
+function onDeviceOrientation(e) {
+  if (!ctx || !e.alpha) return;
+  const listener = ctx.listener;
+
+  // Convert device orientation → listener forward/up vectors
+  // alpha = compass (yaw), beta = front-back tilt (pitch), gamma = left-right (roll)
+  const alpha = (e.alpha * Math.PI) / 180;
+  const beta  = (e.beta  * Math.PI) / 180;
+  const gamma = (e.gamma * Math.PI) / 180;
+
+  // Forward vector (listener looking direction)
+  const fx = -Math.sin(alpha) * Math.cos(beta);
+  const fy =  Math.sin(beta);
+  const fz = -Math.cos(alpha) * Math.cos(beta);
+
+  // Up vector
+  const ux =  Math.sin(alpha) * Math.sin(beta) * Math.sin(gamma) - Math.cos(alpha) * Math.sin(gamma);
+  const uy =  Math.cos(beta) * Math.sin(gamma);
+  const uz =  Math.cos(alpha) * Math.sin(beta) * Math.sin(gamma) + Math.sin(alpha) * Math.cos(gamma);
+
+  if (listener.forwardX) {
+    listener.forwardX.value = fx;
+    listener.forwardY.value = fy;
+    listener.forwardZ.value = fz;
+    listener.upX.value = ux;
+    listener.upY.value = uy;
+    listener.upZ.value = uz;
+  } else {
+    listener.setOrientation(fx, fy, fz, ux, uy, uz);
+  }
+}
+
+// ─── FILE LOADING ─────────────────────────────────────────────────
+document.getElementById('audio-input').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (file) loadAudioFile(file);
+});
+
+document.getElementById('lrc-input').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (file) loadLRCFile(file);
+});
+
+// Drag and drop
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  const files = [...e.dataTransfer.files];
+  const audio = files.find(f => f.type.startsWith('audio/'));
+  const lrc = files.find(f => f.name.endsWith('.lrc'));
+  if (audio) loadAudioFile(audio);
+  if (lrc) loadLRCFile(lrc);
+});
+
+async function loadAudioFile(file) {
+  ensureContext();
+  buildGraph();
+
+  toast('Loading audio...');
+  stopPlayback();
+
+  const arrayBuffer = await file.arrayBuffer();
+  audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+
+  // Song info
+  const name = file.name.replace(/\.[^/.]+$/, '');
+  document.getElementById('song-title').textContent = name;
+  document.getElementById('song-artist').textContent = 'Web Audio · Spatial Rendering';
+  document.getElementById('song-info').classList.add('visible');
+  document.getElementById('time-total').textContent = formatTime(audioBuffer.duration);
+
+  // Update UI
+  document.getElementById('play-btn').disabled = false;
+  document.getElementById('stop-btn').disabled = false;
+  document.getElementById('chip-audio').classList.add('loaded');
+  document.getElementById('chip-audio').textContent = '✓ ' + file.name.slice(0, 18);
+
+  toast('✓ Audio loaded — press play');
+  startHeadTracking();
+}
+
+// ─── LRC PARSER ───────────────────────────────────────────────────
+// Full LRC parser — mirrors LRCParser.swift exactly
+let lyrics = [];  // [{time, text}]
+
+function parseLRC(content) {
+  const lines = content.split('\n');
+  const results = [];
+  const timeRe = /\[(\d{2}):(\d{2})[.:](\d{2,3})\]/g;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    // Skip ID tags
+    if (/^\[ti:/i.test(trimmed) || /^\[ar:/i.test(trimmed) || /^\[al:/i.test(trimmed)) {
+      const m = trimmed.match(/\[(ti|ar|al):(.+)\]/i);
+      if (m) {
+        if (m[1].toLowerCase() === 'ti') document.getElementById('song-title').textContent = m[2].trim();
+        if (m[1].toLowerCase() === 'ar') document.getElementById('song-artist').textContent = m[2].trim();
+        document.getElementById('song-info').classList.add('visible');
+      }
+      continue;
+    }
+
+    let match;
+    const timestamps = [];
+    timeRe.lastIndex = 0;
+    let lastEnd = 0;
+    while ((match = timeRe.exec(trimmed)) !== null) {
+      const min = parseFloat(match[1]);
+      const sec = parseFloat(match[2]);
+      const frac = match[3].length === 3 ? parseFloat(match[3]) / 1000 : parseFloat(match[3]) / 100;
+      timestamps.push(min * 60 + sec + frac);
+      lastEnd = match.index + match[0].length;
+    }
+
+    if (timestamps.length === 0) continue;
+    const text = trimmed.slice(lastEnd).trim();
+    for (const t of timestamps) results.push({ time: t, text });
+  }
+
+  return results.sort((a, b) => a.time - b.time);
+}
+
+async function loadLRCFile(file) {
+  const text = await file.text();
+  lyrics = parseLRC(text);
+  document.getElementById('chip-lrc').classList.add('loaded');
+  document.getElementById('chip-lrc').textContent = '✓ ' + file.name.slice(0, 16);
+  toast('✓ Lyrics loaded — ' + lyrics.length + ' lines');
+}
+
+// ─── PLAYBACK ────────────────────────────────────────────────────
+function togglePlay() {
+  if (!audioBuffer) return;
+  if (isPlaying) pausePlayback();
+  else startPlayback();
+}
+
+function startPlayback() {
+  if (!audioBuffer || !ctx) return;
+  ensureContext();
+
+  sourceNode = ctx.createBufferSource();
+  sourceNode.buffer = audioBuffer;
+
+  // Key shift: playbackRate = 2^(semitones/12)
+  sourceNode.playbackRate.value = Math.pow(2, currentKey / 12);
+  sourceNode.connect(musicGain);
+
+  sourceNode.onended = () => {
+    if (isPlaying) {
+      isPlaying = false;
+      document.getElementById('play-btn').textContent = '▶';
+    }
+  };
+
+  startTime = ctx.currentTime - pauseOffset;
+  sourceNode.start(0, pauseOffset);
+  isPlaying = true;
+
+  document.getElementById('play-btn').textContent = '⏸';
+  document.getElementById('lyrics-stage').classList.add('playing');
+
+  // Show lyric window if we have lyrics
+  if (lyrics.length > 0) {
+    document.getElementById('idle-state').style.display = 'none';
+    document.getElementById('lyric-window').style.display = 'flex';
+  }
+
+  requestAnimationFrame(updateLoop);
+}
+
+function pausePlayback() {
+  if (!isPlaying) return;
+  pauseOffset = ctx.currentTime - startTime;
+  sourceNode.stop();
+  isPlaying = false;
+  document.getElementById('play-btn').textContent = '▶';
+}
+
+function stopPlayback() {
+  if (sourceNode) {
+    try { sourceNode.stop(); } catch(e) {}
+  }
+  isPlaying = false;
+  pauseOffset = 0;
+  document.getElementById('play-btn').textContent = '▶';
+  document.getElementById('progress-bar-fill').style.width = '0%';
+  document.getElementById('time-current').textContent = '0:00';
+  document.getElementById('lyrics-stage').classList.remove('playing');
+}
+
+// ─── SEEK ────────────────────────────────────────────────────────
+function seekTo(e) {
+  if (!audioBuffer) return;
+  const track = document.getElementById('progress-bar-track');
+  const rect = track.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  pauseOffset = ratio * audioBuffer.duration;
+  if (isPlaying) {
+    sourceNode.stop();
+    isPlaying = false;
+    startPlayback();
+  }
+}
+
+// ─── UPDATE LOOP (60fps) ─────────────────────────────────────────
+let lastLyricIndex = -1;
+
+function updateLoop() {
+  if (!isPlaying) return;
+
+  const elapsed = ctx.currentTime - startTime;
+  const duration = audioBuffer ? audioBuffer.duration : 1;
+  const progress = Math.min(elapsed / duration, 1);
+
+  // Progress bar
+  document.getElementById('progress-bar-fill').style.width = (progress * 100) + '%';
+  document.getElementById('time-current').textContent = formatTime(elapsed);
+
+  // Lyric sync
+  if (lyrics.length > 0) syncLyrics(elapsed);
+
+  // Waveform visualizer
+  drawVisualizer();
+
+  requestAnimationFrame(updateLoop);
+}
+
+// ─── LYRIC SYNC ───────────────────────────────────────────────────
+function syncLyrics(time) {
+  let activeIdx = -1;
+  for (let i = 0; i < lyrics.length; i++) {
+    if (lyrics[i].time <= time) activeIdx = i;
+    else break;
+  }
+
+  if (activeIdx === lastLyricIndex) return;
+  lastLyricIndex = activeIdx;
+  renderLyrics(activeIdx);
+}
+
+function renderLyrics(activeIdx) {
+  const window_ = document.getElementById('lyric-window');
+  window_.innerHTML = '';
+
+  const roles = [
+    { offset: -2, cls: 'past' },
+    { offset: -1, cls: 'past' },
+    { offset:  0, cls: 'active' },
+    { offset:  1, cls: 'next' },
+    { offset:  2, cls: 'future' },
+  ];
+
+  for (const { offset, cls } of roles) {
+    const idx = activeIdx + offset;
+    if (idx < 0 || idx >= lyrics.length) continue;
+    const text = lyrics[idx].text || '♪';
+    const div = document.createElement('div');
+    div.className = 'lyric-line ' + cls;
+    div.textContent = text;
+    window_.appendChild(div);
+  }
+}
+
+// ─── WAVEFORM VISUALIZER ─────────────────────────────────────────
+function drawVisualizer() {
+  if (!analyserNode) return;
+  const canvas = document.getElementById('visualizer');
+  const W = canvas.width = canvas.offsetWidth;
+  const H = canvas.height = canvas.offsetHeight;
+  const dctx = canvas.getContext('2d');
+
+  const data = new Uint8Array(analyserNode.frequencyBinCount);
+  analyserNode.getByteFrequencyData(data);
+
+  dctx.clearRect(0, 0, W, H);
+
+  const bars = Math.min(data.length, 48);
+  const barW = (W / bars) - 1.5;
+
+  for (let i = 0; i < bars; i++) {
+    const val = data[i] / 255;
+    const barH = val * H;
+    const x = i * (barW + 1.5);
+    const y = H - barH;
+
+    // Color: gold for loud, cyan for quiet
+    const r = Math.round(122 + (232 - 122) * val);
+    const g = Math.round(212 - (212 - 201) * val);
+    const b = Math.round(232 - (232 - 122) * val);
+    dctx.fillStyle = `rgba(${r},${g},${b},${0.4 + val * 0.6})`;
+    dctx.beginPath();
+    dctx.roundRect(x, y, barW, barH, 2);
+    dctx.fill();
+  }
+}
+
+// ─── MIXER CONTROLS ───────────────────────────────────────────────
+function setMusicVolume(v) {
+  if (musicGain) musicGain.gain.value = parseFloat(v);
+  document.getElementById('music-vol-val').textContent = Math.round(v * 100) + '%';
+  updateSliderFill('music-vol', v);
+}
+
+function setVocalVolume(v) {
+  // Vocal track blend — in web version, this attenuates the dry path
+  if (dryGain) dryGain.gain.value = 0.4 + parseFloat(v) * 0.6;
+  document.getElementById('vocal-vol-val').textContent = Math.round(v * 100) + '%';
+  updateSliderFill('vocal-vol', v);
+}
+
+function setMicVolume(v) {
+  if (micGainNode) micGainNode.gain.value = parseFloat(v);
+  document.getElementById('mic-vol-val').textContent = Math.round(v * 100) + '%';
+  updateSliderFill('mic-vol', v);
+}
+
+function setReverbMix(v) {
+  if (reverbGain) reverbGain.gain.value = parseFloat(v);
+  if (dryGain) dryGain.gain.value = 1 - parseFloat(v) * 0.3;
+  document.getElementById('reverb-mix-val').textContent = Math.round(v * 100) + '%';
+  updateSliderFill('reverb-mix', v);
+}
+
+function updateSliderFill(id, v) {
+  const slider = document.getElementById(id);
+  slider.style.setProperty('--val', Math.round(v * 100) + '%');
+}
+
+// Init slider fills
+['music-vol', 'vocal-vol', 'mic-vol', 'reverb-mix'].forEach(id => {
+  const el = document.getElementById(id);
+  updateSliderFill(id, parseFloat(el.value));
+});
+
+// ─── KEY ADJUSTMENT ───────────────────────────────────────────────
+function setKey(semitones) {
+  currentKey = semitones;
+  if (sourceNode) sourceNode.playbackRate.value = Math.pow(2, semitones / 12);
+
+  document.querySelectorAll('.key-btn').forEach(btn => {
+    const val = parseInt(btn.textContent.replace('+', ''));
+    btn.classList.toggle('active', val === semitones);
+  });
+}
+
+// ─── MICROPHONE ───────────────────────────────────────────────────
+async function requestMic() {
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    document.getElementById('mic-banner').classList.remove('show');
+    connectMic();
+    toast('🎙 Mic connected');
+  } catch(e) {
+    toast('Mic access denied');
+  }
+}
+
+function connectMic() {
+  if (!ctx || !micStream || !micGainNode) return;
+  micSourceNode = ctx.createMediaStreamSource(micStream);
+  micSourceNode.connect(micGainNode);
+  micActive = true;
+  document.getElementById('mic-btn').style.color = 'var(--accent3)';
+}
+
+function toggleMic() {
+  ensureContext();
+  if (!micActive) {
+    if (micStream) {
+      connectMic();
+    } else {
+      requestMic();
+    }
+  } else {
+    if (micSourceNode) micSourceNode.disconnect();
+    micActive = false;
+    document.getElementById('mic-btn').style.color = '';
+    toast('Mic off');
+  }
+}
+
+// Show mic banner if getUserMedia available
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  document.getElementById('mic-banner').classList.add('show');
+}
+
+// ─── UTILITIES ────────────────────────────────────────────────────
+function formatTime(s) {
+  if (!isFinite(s)) return '0:00';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${m}:${sec.toString().padStart(2, '0')}`;
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+// Resume audio context on any user gesture (browser autoplay policy)
+document.addEventListener('click', () => {
+  if (ctx && ctx.state === 'suspended') ctx.resume();
+}, { once: false });
+
+// ─── SPATIAL: MOUSE AS PSEUDO-HEAD-TRACKING ──────────────────────
+// On desktop where DeviceOrientation isn't available, use mouse
+// to rotate the audio panner position — demonstrates spatial audio.
+document.addEventListener('mousemove', e => {
+  if (!panner || !ctx) return;
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight / 2;
+  const nx = (e.clientX - cx) / cx;  // -1 to 1
+  const ny = (e.clientY - cy) / cy;  // -1 to 1
+
+  // Subtle pan: music source shifts slightly with mouse
+  if (panner.positionX) {
+    panner.positionX.setTargetAtTime(nx * 1.5, ctx.currentTime, 0.1);
+    panner.positionY.setTargetAtTime(-0.5 - ny * 0.5, ctx.currentTime, 0.1);
+  }
+});
+</script>
+</body>
+</html>
